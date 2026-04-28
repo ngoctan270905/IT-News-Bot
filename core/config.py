@@ -29,9 +29,9 @@ class Settings(BaseSettings):
     MONGODB_URL: str
     DATABASE_NAME: str
 
-    # AI (optional)
-    GEMINI_API_KEY: str | None = None
-    GEMINI_MODEL: str = "gemini-1.5-flash"
+    # AI (OpenAI optional)
+    OPENAI_API_KEY: str | None = None
+    OPENAI_MODEL: str = "gpt-3.5-turbo"
 
     # Webhook (optional for production/ngrok)
     WEBHOOK_URL: str | None = None

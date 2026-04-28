@@ -1,30 +1,44 @@
-IT_SOURCES = [
+JOB_SOURCES = [
     {
-        "name": "Hacker News",
-        "type": "rss",
-        "url": "https://hnrss.org/frontpage",
-    },
-    {
-        "name": "Dev.to",
-        "type": "rss",
-        "url": "https://dev.to/feed",
-    },
-    {
-        "name": "GitHub Trending",
+        "name": "ITviec - Python",
         "type": "html",
-        "url": "https://github.com/trending",
-        "selector": "article.Box-row",
-        "title_sel": "h2 a",
-        "link_prefix": "https://github.com",
+        "url": "https://itviec.com/it-jobs/python",
+        "parser": "itviec",
     },
-    {
-        "name": "InfoQ",
-        "type": "rss",
-        "url": "https://feed.infoq.com/",
-    },
-    {
-        "name": "TechCrunch",
-        "type": "rss",
-        "url": "https://techcrunch.com/feed/",
-    },
+    # {
+    #     "name": "TopCV - Python",
+    #     "type": "html",
+    #     "url": "https://www.topcv.vn/tim-viec-lam-python",
+    #     "parser": "topcv",
+    # },
+    # {
+    #     "name": "VietnamWorks - Python",
+    #     "type": "html",
+    #     "url": "https://www.vietnamworks.com/python-kv",
+    #     "parser": "vietnamworks",
+    # },
+    # {
+    #     "name": "CareerViet - Python",
+    #     "type": "html",
+    #     "url": "https://careerviet.vn/viec-lam/PYTHON-k-vi.html",
+    #     "parser": "careerviet",
+    # },
+    # {
+    #     "name": "JobsGO - Python Developer",
+    #     "type": "html",
+    #     "url": "https://jobsgo.vn/viec-lam-python-developer.html",
+    #     "parser": "jobsgo",
+    # },
+    # {
+    #     "name": "Careerjet - Python Developer",
+    #     "type": "html",
+    #     "url": "https://www.careerjet.vn/python-developer-jobs/",
+    #     "parser": "careerjet",
+    # },
+    # {
+    #     "name": "Indeed Vietnam - Python Developer",
+    #     "type": "html",
+    #     "url": "https://jobs.vn.indeed.com/q-python-developer-l-vi%E1%BB%87t-nam-jobs.html",
+    #     "parser": "indeed",
+    # },
 ]
