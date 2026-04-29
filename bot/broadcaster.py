@@ -31,6 +31,7 @@ def _clip(text: str, max_len: int) -> str:
         return t
     return t[: max_len - 1].rstrip() + "…"
 
+
 def _escape(text: str) -> str:
     """
     Escape các ký tự HTML trong chuỗi để hiển thị an toàn trên Telegram.
@@ -124,36 +125,25 @@ async def broadcast_new_jobs(channel_id: str, jobs: list[dict]) -> None:
     header = (
         f"🔥 <b>Tấn ơi, tôi tìm được {job_count} job mới cho bạn nè!</b>\n"
         f"📅 {now} | 🌐 {actual_source_count}/{configured_source_count} nguồn có job mới\n"
+        f"\n"
     )
-    # header = (
-    #     f"🔥 <b>Tấn ơi, tôi tìm được {job_count} job mới cho bạn nè!</b>\n"
-    #     f"📅 {now} | 🌐 {source_count} nguồn\n"
-    # )
 
     body_lines: list[str] = []
 
     for idx, item in enumerate(jobs, 1):
         job_title = _clip(item.get("job_title", ""), 120)
-        summary = _clip(item.get("summary", ""), 200)
         url = (item.get("url", "") or "").strip()
         source = _clip(item.get("source", ""), 40)
-        topic = _clip(item.get("topic", "Other"), 30)
 
         safe_job_title = _escape(job_title)
-        safe_summary = _escape(summary)
         safe_source = _escape(source)
-        safe_topic = _escape(topic)
         safe_url = _escape(url)
 
-        body_lines.append(f"\n<b>{idx}. {safe_job_title}</b>")
-        body_lines.append(f"- Chủ đề: {safe_topic}")
-        body_lines.append(f"- Nguồn: {safe_source}")
-
-        if safe_summary:
-            body_lines.append(f"- Tóm tắt: {safe_summary}")
-
-        if safe_url:
-            body_lines.append(f"- <a href=\"{safe_url}\">Xem chi tiết</a>")
+        body_lines.append(
+            f"\n🔥 <b>{idx}. {safe_job_title}</b>\n"
+            f"🏢 {safe_source}\n"
+            f"{f'🔗 <a href=\"{safe_url}\">Xem chi tiết</a>' if safe_url else ''}"
+        )
 
     full_message = header + "\n".join(body_lines).strip()
 

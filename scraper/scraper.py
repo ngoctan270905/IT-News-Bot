@@ -1,97 +1,21 @@
 from __future__ import annotations
-
-import json
-import asyncio
 import logging
 from datetime import datetime, timezone
-
 import feedparser
 import httpx
 from bs4 import BeautifulSoup, Tag
 from playwright.async_api import async_playwright
-
 from core.config import settings
 from db.database import get_database
 from .sources import JOB_SOURCES
 from urllib.parse import urljoin
-
 import os
-from openai import AsyncOpenAI
+
 
 logger = logging.getLogger(__name__)
 
-
 # Các site dùng JS rendering — cần Playwright
 PLAYWRIGHT_PARSERS = {"vietnamworks", "careerjet", "itviec"}
-
-
-async def summarize_vi(title: str, content: str) -> dict:
-    """
-    Tóm tắt nội dung job và xác định chủ đề dựa trên rule đơn giản.
-
-    Args:
-        title (str): Tiêu đề job
-        content (str): Nội dung job
-
-    Returns:
-        dict: {
-            "summary": str,  # nội dung rút gọn
-            "topic": str     # chủ đề (Python, Backend, ...)
-        }
-    """
-
-    logger.info("⚙️ Running fallback summarization")
-
-    combined_text = f"{title} {content}".lower()
-
-    # ===== Phân loại chủ đề đơn giản =====
-    if "python" in combined_text:
-        detected_topic = "Python"
-    elif "backend" in combined_text:
-        detected_topic = "Backend"
-    elif "frontend" in combined_text:
-        detected_topic = "Frontend"
-    elif "react" in combined_text or "vue" in combined_text:
-        detected_topic = "Frontend"
-    elif "ai" in combined_text or "machine learning" in combined_text:
-        detected_topic = "AI/ML"
-    elif "data" in combined_text:
-        detected_topic = "Data"
-    elif "devops" in combined_text or "docker" in combined_text:
-        detected_topic = "DevOps"
-    elif "mobile" in combined_text:
-        detected_topic = "Mobile"
-    else:
-        detected_topic = "Other"
-
-    # ===== Tóm tắt nội dung =====
-    cleaned_content = (content or "").strip()
-
-    if cleaned_content:
-        summary_text = cleaned_content[:200]
-    else:
-        summary_text = title
-
-    return {
-        "summary": summary_text,
-        "topic": detected_topic
-    }
-
-
-async def fetch_rss(source: dict) -> list[dict]:
-    feed = feedparser.parse(source["url"])
-    out: list[dict] = []
-    for entry in feed.entries[:10]:
-        out.append(
-            {
-                "job_title": entry.get("title", ""),
-                "url": entry.get("link", ""),
-                "content": entry.get("summary", entry.get("description", "")) or "",
-                "source": source["name"],
-            }
-        )
-    return out
-
 
 def _parse_html_job_listing(html_soup: BeautifulSoup, source_config: dict) -> list[dict]:
     """
@@ -132,19 +56,31 @@ def _parse_html_job_listing(html_soup: BeautifulSoup, source_config: dict) -> li
     # ===================== ITviec =====================
     if parser_type == "itviec":
         job_elements = html_soup.select(
-            ".job-card, div[data-search--job-selection-target='jobCard']"
+            ".job-card[data-search--job-selection-job-slug-value]"
         )
 
-        for job_element in job_elements[:10]:
+        for job_element in job_elements[:20]:
             title_element = job_element.select_one(
-                "h3 a, h3.title a, a[href*='/it-jobs/']"
+                "[data-search--job-selection-target='jobTitle']"
             )
 
             if title_element is None:
                 continue
 
             job_title = title_element.get_text(strip=True)
-            job_url = urljoin("https://itviec.com", title_element.get("href", ""))
+
+            job_slug = job_element.get(
+                "data-search--job-selection-job-slug-value",
+                ""
+            ).strip()
+
+            if not job_title or not job_slug:
+                continue
+
+            job_url = urljoin(
+                "https://itviec.com",
+                f"/it-jobs/{job_slug}"
+            )
 
             job_list.append({
                 "job_title": job_title,
@@ -178,15 +114,8 @@ async def fetch_html_with_playwright(source: dict) -> list[dict]:
         try:
             logger.info("🎭 Playwright fetch | source=%s", source["name"])
             await page.goto(source["url"], wait_until="domcontentloaded", timeout=60000)
-            await page.wait_for_timeout(3000)  # Chờ JS render xong
+            await page.wait_for_timeout(3000)
             html = await page.content()
-
-            # DEBUG: dump HTML ra file cùng thư mục scraper.py (hoạt động trên cả Windows)
-            debug_path = os.path.join(os.path.dirname(__file__), f"debug_{source['parser']}.html")
-            with open(debug_path, "w", encoding="utf-8") as f:
-                f.write(html)
-            logger.info("📄 HTML dumped to %s", debug_path)
-
             soup = BeautifulSoup(html, "html.parser")
             return _parse_html_job_listing(soup, source)
         except Exception as e:
@@ -197,6 +126,18 @@ async def fetch_html_with_playwright(source: dict) -> list[dict]:
 
 
 async def fetch_html(source: dict) -> list[dict]:
+    """
+        Fetch HTML từ một source và parse ra danh sách job.
+
+        - Nếu source cần JS rendering → dùng Playwright
+        - Ngược lại → dùng httpx + BeautifulSoup
+
+        Args:
+            source (dict): config nguồn (name, url, parser)
+
+        Returns:
+            list[dict]: danh sách job đã parse (có thể rỗng nếu lỗi)
+    """
     # Dùng Playwright cho site JS rendering
     if source.get("parser") in PLAYWRIGHT_PARSERS:
         return await fetch_html_with_playwright(source)
@@ -220,6 +161,22 @@ async def fetch_html(source: dict) -> list[dict]:
             return []
 
 
+def is_python_backend(job: dict) -> bool:
+    """
+    Return True nếu job có chứa "backend" (hoặc "back-end") và "python"
+    trong title hoặc content.
+    """
+    text = (
+        job.get("job_title", "") + " " +
+        job.get("content", "")
+    ).lower()
+
+    return (
+        ("backend" in text or "back-end" in text)
+        and "python" in text
+    )
+
+
 async def scrape_all() -> list[dict]:
     """
     Thu thập (crawl) tin tuyển dụng từ tất cả các nguồn được cấu hình.
@@ -227,7 +184,7 @@ async def scrape_all() -> list[dict]:
     Quy trình:
     1. Lấy dữ liệu từ từng nguồn
     2. Lọc bỏ các job không hợp lệ hoặc đã tồn tại (dựa vào URL)
-    3. Gọi AI để tóm tắt nội dung và phân loại chủ đề
+    3. Gom các job mới và gọi AI để tóm tắt hàng loạt
     4. Lưu job mới vào MongoDB
     5. Trả về danh sách job mới để phục vụ broadcast
 
@@ -236,11 +193,10 @@ async def scrape_all() -> list[dict]:
     """
 
     database = get_database()
-    collected_new_jobs: list[dict] = []
+    new_job_candidates: list[dict] = []
 
+    # 1. Thu thập tất cả các job tiềm năng từ các nguồn
     for source in JOB_SOURCES:
-        source_type = source.get("type")
-
         try:
             raw_jobs = await fetch_html(source)
         except Exception:
@@ -248,10 +204,12 @@ async def scrape_all() -> list[dict]:
 
         for job_item in raw_jobs:
             job_url = job_item.get("url", "")
-            print(f"Test url: {job_url}")
 
             # Bỏ qua nếu không có URL
             if not job_url:
+                continue
+
+            if not is_python_backend(job_item):
                 continue
 
             # Kiểm tra job đã tồn tại chưa
@@ -263,31 +221,28 @@ async def scrape_all() -> list[dict]:
             if existing_job:
                 continue
 
-            # Gọi AI để tóm tắt và phân loại
-            ai_result = await summarize_vi(
-                job_item.get("job_title", ""),
-                job_item.get("content", "")
-            )
+            # Thêm vào danh sách chờ xử lý AI
+            new_job_candidates.append(job_item)
 
-            # Giới hạn tốc độ gọi API
-            await asyncio.sleep(2)
+    if not new_job_candidates:
+        return []
 
-            job_document = {
-                "job_title": job_item.get("job_title", ""),
-                "url": job_url,
-                "source": job_item.get("source", ""),
-                "summary": ai_result["summary"],
-                "topic": ai_result["topic"],
-                "published_at": datetime.now(timezone.utc),
-                "sent_to_channel": False,
-            }
+    # 3. Lưu vào database
+    collected_new_jobs: list[dict] = []
+    for job in new_job_candidates:
+        job_document = {
+            "job_title": job.get("job_title", ""),
+            "url": job.get("url", ""),
+            "source": job.get("source", ""),
+            "published_at": datetime.now(timezone.utc),
+            "sent_to_channel": False,
+        }
 
-            try:
-                await database.jobs.insert_one(job_document)
-                collected_new_jobs.append(job_document)
-
-            except Exception:
-                logger.exception(f"Failed to insert job: {job_url}")
-                continue
+        try:
+            await database.jobs.insert_one(job_document)
+            collected_new_jobs.append(job_document)
+        except Exception:
+            logger.exception(f"Failed to insert job: {job['url']}")
+            continue
 
     return collected_new_jobs

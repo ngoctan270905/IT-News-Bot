@@ -1,8 +1,8 @@
 JOB_SOURCES = [
     {
-        "name": "ITviec - Python",
+        "name": "itviec.com",
         "type": "html",
-        "url": "https://itviec.com/it-jobs/python",
+        "url": "https://itviec.com/it-jobs/python-backend",
         "parser": "itviec",
     },
     # {

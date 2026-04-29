@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     MONGODB_URL: str
     DATABASE_NAME: str
 
+    GEMINI_API_KEY: str
+    GEMINI_MODEL: str
+
     # AI (OpenAI optional)
     OPENAI_API_KEY: str | None = None
     OPENAI_MODEL: str = "gpt-3.5-turbo"
